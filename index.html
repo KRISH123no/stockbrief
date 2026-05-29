@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html class="dark" lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>StockBrief — NSE Analysis Terminal</title>
+<meta name="description" content="Premium NSE stock analysis terminal powered by Krish AI via Claude Desktop.">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600;700;800;900&family=Manrope:wght@200;300;400;500;600;700;800&family=Inter:wght@100;200;300;400;500;600;700;800;900&family=JetBrains+Mono:wght@300;400;500;600;700&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script>
+tailwind.config={darkMode:"class",theme:{extend:{colors:{"on-secondary":"#340059","primary-fixed":"#00eefc","secondary-dim":"#a533ff",tertiary:"#bcff5f","error-container":"#9f0519","tertiary-fixed":"#a2f31f",secondary:"#c47fff","primary-container":"#00eefc","on-tertiary-container":"#365700","surface-container":"#181920","surface-container-lowest":"#000000","on-secondary-fixed":"#500086","on-background":"#f7f5fd","on-error":"#490006","primary-dim":"#00deec","inverse-on-surface":"#54545b",background:"#0d0e13","on-surface-variant":"#abaab1","surface-dim":"#0d0e13","surface-bright":"#2a2c34","surface-container-high":"#1e1f26","on-tertiary-fixed":"#294300","tertiary-fixed-dim":"#95e400","error-dim":"#d7383b","tertiary-container":"#a2f31f","surface-container-highest":"#24252d","on-tertiary":"#3d6100","inverse-primary":"#006a71","on-error-container":"#ffa8a3","primary-fixed-dim":"#00deec","secondary-container":"#8c00e5","secondary-fixed-dim":"#ddb3ff","on-surface":"#f7f5fd",error:"#ff716c",surface:"#0d0e13","on-primary-fixed":"#003f43","on-primary-container":"#005359","on-primary-fixed-variant":"#005e64","on-tertiary-fixed-variant":"#3d6200","surface-tint":"#8ff5ff","surface-variant":"#24252d","on-primary":"#005d63","inverse-surface":"#faf8ff","secondary-fixed":"#e7c5ff","tertiary-dim":"#95e400","on-secondary-fixed-variant":"#7900c6","on-secondary-container":"#fff5ff",primary:"#8ff5ff",outline:"#75757b","outline-variant":"#47474e","surface-container-low":"#121319"},borderRadius:{DEFAULT:"0.125rem",lg:"0.25rem",xl:"0.5rem",full:"0.75rem"},fontFamily:{headline:["Space Grotesk"],body:["Manrope"],label:["Inter"],mono:["JetBrains Mono"]}}}}
+</script>
+<style>
+.material-symbols-outlined{font-variation-settings:'FILL' 0,'wght' 300,'GRAD' 0,'opsz' 24}
+::-webkit-scrollbar{width:4px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#24252d;border-radius:10px}
+.glass-panel{background:rgba(36,37,45,0.4);backdrop-filter:blur(24px)}
+#sphereCanvas{position:fixed;inset:0;z-index:0}
+.state{display:none;position:relative;z-index:1}.state.active{display:flex}
+/* Card animations */
+.card-enter{animation:slideUp .4s ease forwards;opacity:0}
+@keyframes slideUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+/* Terminal cursor */
+.tcur{display:inline-block;width:8px;height:14px;background:#00eefc;margin-left:2px;animation:blink-cur 1s step-end infinite;vertical-align:middle}
+@keyframes blink-cur{0%,100%{opacity:1}50%{opacity:0}}
+/* Loading bar */
+.load-bar-fill{animation:loadSlide 2.2s ease-in-out infinite}
+@keyframes loadSlide{0%{width:0%;margin-left:0}60%{width:70%;margin-left:0}100%{width:0%;margin-left:100%}}
+/* Buy/Avoid/Watch badge colors */
+.badge-buy{background:rgba(188,255,95,0.1);color:#bcff5f;border:1px solid rgba(188,255,95,0.25)}
+.badge-avoid{background:rgba(255,113,108,0.1);color:#ff716c;border:1px solid rgba(255,113,108,0.25)}
+.badge-watch{background:rgba(196,127,255,0.1);color:#c47fff;border:1px solid rgba(196,127,255,0.25)}
+/* Confidence bar colors */
+.conf-buy{background:linear-gradient(90deg,#95e400,#bcff5f)}
+.conf-avoid{background:linear-gradient(90deg,#d7383b,#ff716c)}
+.conf-watch{background:linear-gradient(90deg,#a533ff,#c47fff)}
+/* Pros/Cons boxes */
+.pros-box{background:rgba(188,255,95,0.05);border:1px solid rgba(188,255,95,0.12)}
+.cons-box{background:rgba(255,113,108,0.05);border:1px solid rgba(255,113,108,0.12)}
+/* Trade cells */
+.tc-entry{color:#bcff5f}.tc-sl{color:#ff716c}.tc-tgt{color:#c47fff}
+/* Screener check pills */
+.chk-pass{color:#bcff5f;border:1px solid rgba(188,255,95,0.2);background:rgba(188,255,95,0.05)}
+.chk-fail{color:#ff716c;border:1px solid rgba(255,113,108,0.2);background:rgba(255,113,108,0.05)}
+/* EPS colors */
+.eps-pos{color:#bcff5f}.eps-neg{color:#ff716c}
+/* Smooth transitions */
+.fade-in{animation:fadeIn .5s ease}@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body class="bg-background text-on-surface font-body min-h-screen overflow-hidden">
+
+<!-- KINETIC SPHERE CANVAS (always behind) -->
+<canvas id="sphereCanvas"></canvas>
+
+<!-- ════════ STATE 1: HOME ════════ -->
+<div id="stateHome" class="state active items-center justify-center min-h-screen w-full flex-col gap-6">
+  <div class="text-center z-10 flex flex-col items-center gap-6">
+    <div class="flex items-center gap-3 mb-2">
+      <div class="w-10 h-10 bg-primary flex items-center justify-center font-headline font-black text-sm text-on-primary-container">SB</div>
+      <h1 class="font-headline font-black text-5xl tracking-tighter text-primary">StockBrief</h1>
+    </div>
+    <p class="font-headline uppercase text-[11px] font-bold text-slate-400 tracking-[0.25em]">NSE Analysis Terminal — Powered by Krish AI</p>
+    <p class="text-sm text-slate-500 max-w-md leading-relaxed mt-2">Advanced stock analysis using Claude Desktop. Graham-style fundamentals meets modern momentum analysis for NSE markets.</p>
+
+    <div class="glass-panel rounded-xl p-6 mt-4 border border-white/5 w-[420px] text-left flex flex-col gap-3">
+      <div class="flex items-center gap-2 text-[10px] font-headline font-bold text-slate-500 tracking-[0.15em] uppercase mb-1">
+        <span class="material-symbols-outlined text-sm text-primary">info</span> HOW IT WORKS
+      </div>
+      <div class="flex items-start gap-3 text-xs text-slate-400"><span class="text-primary font-mono font-bold">01</span><span>Click <b class="text-primary">RUN ANALYSIS</b> — activates Claude Desktop</span></div>
+      <div class="flex items-start gap-3 text-xs text-slate-400"><span class="text-primary font-mono font-bold">02</span><span>Claude analyses 6 NSE stocks via MCP tools</span></div>
+      <div class="flex items-start gap-3 text-xs text-slate-400"><span class="text-primary font-mono font-bold">03</span><span>Results saved as <code class="text-primary font-mono text-[10px]">briefing.json</code></span></div>
+      <div class="flex items-start gap-3 text-xs text-slate-400"><span class="text-primary font-mono font-bold">04</span><span>StockBrief renders your morning briefing</span></div>
+    </div>
+
+    <button onclick="startAnalysis()" class="mt-6 bg-gradient-to-r from-primary to-primary-container text-on-primary-container px-10 py-4 font-headline font-black text-sm tracking-[0.2em] uppercase shadow-[0_0_30px_rgba(0,238,252,0.25)] hover:brightness-110 hover:shadow-[0_0_40px_rgba(0,238,252,0.4)] active:scale-95 transition-all">
+      ▸ RUN ANALYSIS
+    </button>
+    <button onclick="loadBriefingDirect()" class="text-[10px] font-headline text-slate-500 hover:text-slate-300 tracking-[0.15em] uppercase transition-colors cursor-pointer">
+      or load existing briefing.json
+    </button>
+  </div>
+</div>
+
+<!-- ════════ STATE 2: LOADING ════════ -->
+<div id="stateLoading" class="state items-center justify-center min-h-screen w-full flex-col gap-6">
+  <div class="z-10 flex flex-col items-center gap-5">
+    <div class="flex items-center gap-3 mb-2">
+      <div class="w-8 h-8 bg-primary flex items-center justify-center font-headline font-black text-xs text-on-primary-container">SB</div>
+      <span class="font-headline font-black text-xl tracking-tighter text-primary">StockBrief</span>
+    </div>
+    <!-- Terminal window -->
+    <div class="bg-surface-container-low border border-outline-variant/10 rounded-xl p-6 w-[500px] relative">
+      <div class="flex items-center gap-2 mb-5">
+        <div class="w-3 h-3 rounded-full bg-[#ff5f56]"></div>
+        <div class="w-3 h-3 rounded-full bg-[#ffbd2e]"></div>
+        <div class="w-3 h-3 rounded-full bg-[#27c93f]"></div>
+        <span class="ml-3 text-[10px] font-headline text-slate-500 tracking-widest">KRISH_ANALYST — TERMINAL</span>
+      </div>
+      <div id="termLines" class="min-h-[120px] font-mono text-sm"></div>
+    </div>
+    <!-- Progress bar -->
+    <div class="w-[500px] h-[2px] bg-surface-container-high overflow-hidden rounded-full">
+      <div class="h-full bg-gradient-to-r from-primary-dim to-primary load-bar-fill"></div>
+    </div>
+    <p class="text-[10px] font-headline text-slate-500 tracking-[0.2em] uppercase">Claude Desktop is working…</p>
+  </div>
+</div>
+
+<!-- ════════ STATE 3: ANALYSIS RESULTS ════════ -->
+<div id="stateResults" class="state w-full h-screen">
+  <!-- SIDEBAR -->
+  <aside class="bg-[#0d0e13] flex flex-col h-screen w-64 py-6 px-4 gap-y-4 border-r border-outline-variant/10 shrink-0">
+    <div class="flex gap-2 px-2 mb-2">
+      <div class="w-3 h-3 rounded-full bg-[#ff5f56]"></div>
+      <div class="w-3 h-3 rounded-full bg-[#ffbd2e]"></div>
+      <div class="w-3 h-3 rounded-full bg-[#27c93f]"></div>
+    </div>
+    <div class="px-2 mb-2">
+      <div class="flex items-center gap-2 mb-1">
+        <div class="w-7 h-7 bg-primary flex items-center justify-center font-headline font-black text-[10px] text-on-primary-container">SB</div>
+        <h1 class="text-primary font-black font-headline tracking-tighter text-lg">StockBrief</h1>
+      </div>
+      <p class="font-headline uppercase text-[9px] font-bold text-slate-500 tracking-[0.15em]">NSE · KRISH AI · TERMINAL</p>
+    </div>
+
+    <!-- Watchlist -->
+    <div class="font-headline uppercase text-[9px] font-bold text-slate-500 tracking-[0.15em] px-2">Watchlist</div>
+    <div id="sidebarWatchlist" class="flex-1 overflow-y-auto flex flex-col gap-0.5 px-1"></div>
+
+    <!-- Actions -->
+    <div class="flex flex-col gap-2 mt-auto pt-3 border-t border-outline-variant/10">
+      <button onclick="startAnalysis()" id="runBtnSidebar" class="bg-gradient-to-r from-primary to-primary-container text-on-primary-container py-3 rounded-lg font-headline font-black text-[10px] tracking-[0.15em] uppercase shadow-[0_0_15px_rgba(0,238,252,0.2)] hover:brightness-110 hover:scale-[1.02] active:scale-95 transition-all">
+        ▸ RUN ANALYSIS
+      </button>
+      <button onclick="loadBriefingDirect()" class="bg-surface-container-high border border-outline-variant/10 text-slate-400 py-2 rounded-lg font-headline text-[9px] tracking-widest uppercase hover:text-slate-200 transition-colors">
+        ↺ RELOAD JSON
+      </button>
+      <div id="lastUpdated" class="text-center text-[9px] font-mono text-slate-600"></div>
+    </div>
+  </aside>
+
+  <!-- MAIN CONTENT -->
+  <main class="flex-1 flex flex-col min-w-0 bg-background overflow-hidden relative">
+    <!-- Top bar -->
+    <header class="bg-slate-950/40 backdrop-blur-2xl flex justify-between items-center w-full px-6 h-12 border-b border-outline-variant/10 shrink-0">
+      <div class="flex items-center gap-6">
+        <div class="flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-tertiary animate-pulse"></span>
+          <span class="text-[10px] font-headline font-bold text-tertiary tracking-[0.15em]">NSE_LIVE</span>
+        </div>
+        <div id="topTickers" class="flex items-center gap-8 text-[10px] font-label font-medium uppercase tracking-[0.12em]"></div>
+      </div>
+      <div class="flex items-center gap-3">
+        <span id="topDate" class="text-[10px] font-mono text-slate-500"></span>
+        <span id="topStatus" class="text-[10px] font-headline text-slate-500 tracking-widest"></span>
+      </div>
+    </header>
+
+    <!-- Scrollable content -->
+    <div class="flex-1 overflow-y-auto p-6 pb-20" id="resultsContent">
+      <!-- Summary bar -->
+      <div id="summaryBar" class="mb-6"></div>
+      <!-- Section: Watchlist -->
+      <div class="flex items-center gap-3 mb-4">
+        <span class="font-headline text-[10px] font-black tracking-[0.15em] text-slate-500 uppercase">Your Watchlist</span>
+        <div class="flex-1 h-px bg-outline-variant/10"></div>
+        <span id="stockCount" class="font-mono text-[9px] text-slate-600 bg-surface-container-high px-2 py-0.5 rounded">—</span>
+      </div>
+      <div id="watchlistGrid" class="grid grid-cols-2 gap-4 mb-8"></div>
+      <!-- Section: AI Picks -->
+      <div id="aiPicksSection" class="hidden">
+        <div class="flex items-center gap-3 mb-4">
+          <span class="font-headline text-[10px] font-black tracking-[0.15em] text-slate-500 uppercase">Krish's AI Picks ✦</span>
+          <div class="flex-1 h-px bg-outline-variant/10"></div>
+          <span id="picksCount" class="font-mono text-[9px] text-slate-600 bg-surface-container-high px-2 py-0.5 rounded">—</span>
+        </div>
+        <div id="aiPicksGrid" class="grid grid-cols-3 gap-4 mb-8"></div>
+      </div>
+      <!-- Neural Insight -->
+      <div id="insightBar" class="hidden bg-surface-container-low rounded-xl p-6 border border-outline-variant/10 mb-6">
+        <div class="flex items-center gap-2 mb-3">
+          <span class="material-symbols-outlined text-secondary" style="font-variation-settings:'FILL' 1">bolt</span>
+          <span class="text-[10px] font-headline font-bold text-secondary tracking-[0.15em] uppercase">Krish Insight</span>
+        </div>
+        <blockquote id="insightText" class="text-lg font-headline font-light leading-snug text-on-surface italic"></blockquote>
+      </div>
+    </div>
+
+    <!-- Chat bar fixed at bottom -->
+    <div class="absolute bottom-0 left-0 right-0 bg-surface-container-lowest/95 backdrop-blur-xl border-t border-outline-variant/10 px-6 py-3 flex items-center gap-3 z-50">
+      <div class="w-8 h-8 rounded-full bg-gradient-to-br from-primary to-tertiary flex items-center justify-center font-headline font-black text-[10px] text-on-primary-container shrink-0">K</div>
+      <input id="chatInput" type="text" placeholder="Ask Krish anything — send to Claude Desktop…" onkeydown="if(event.key==='Enter')sendChat()"
+        class="flex-1 bg-transparent border-none border-b border-outline-variant/20 text-on-surface text-sm font-body py-1.5 outline-none placeholder:text-slate-600 focus:border-primary transition-colors caret-primary"/>
+      <span id="chatStatus" class="text-[10px] text-slate-600 font-mono italic max-w-[250px] truncate"></span>
+      <button onclick="sendChat()" class="bg-primary text-on-primary-container px-4 py-2 font-headline font-black text-[9px] tracking-[0.1em] uppercase hover:brightness-110 transition-all shrink-0">ASK</button>
+    </div>
+  </main>
+</div>
+
+<!-- ════════ BACKGROUND GLOWS ════════ -->
+<div class="fixed inset-0 pointer-events-none -z-10 overflow-hidden">
+  <div class="absolute top-[-20%] left-[-10%] w-[600px] h-[600px] bg-primary/5 rounded-full blur-[120px]"></div>
+  <div class="absolute bottom-[-20%] right-[-10%] w-[500px] h-[500px] bg-secondary/5 rounded-full blur-[100px]"></div>
+</div>
+
+<!-- ════════ MANUAL PROMPT OVERLAY ════════ -->
+<div id="manualPromptOverlay" class="fixed inset-0 bg-background/95 backdrop-blur-3xl z-[100] hidden flex-col items-center justify-center p-8 text-center transition-opacity duration-300">
+  <div class="animate-pulse mb-6 w-16 h-16 bg-primary flex items-center justify-center rounded-2xl text-on-primary-container">
+    <span class="material-symbols-outlined text-3xl">terminal</span>
+  </div>
+  <h2 class="font-headline font-black text-3xl tracking-tighter text-on-surface mb-2">Claude Desktop is opening...</h2>
+  <p class="text-slate-400 font-body mb-8 max-w-md text-lg leading-relaxed">
+    <span class="text-primary font-bold">1.</span> Click the StockBrief project in the sidebar<br/>
+    <span class="text-primary font-bold">2.</span> The analysis prompt is ready — just press ⌘Enter
+  </p>
+  <div class="bg-surface-container-low border border-primary/30 text-primary px-6 py-4 rounded-xl font-mono text-[11px] shadow-[0_0_20px_rgba(0,238,252,0.15)] flex items-center gap-3 max-w-2xl text-left">
+    <span class="material-symbols-outlined text-xl shrink-0">content_paste</span>
+    <span>✓ Navigating to StockBrief project and sending prompt automatically…</span>
+  </div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════
+// KINETIC SPHERE ANIMATION
+// ═══════════════════════════════════════════════════════
+const canvas = document.getElementById('sphereCanvas');
+const ctx = canvas.getContext('2d');
+let spheres = [];
+let sphereSpeed = 1;
+let animFrame;
+
+function resizeCanvas() {
+  canvas.width = window.innerWidth;
+  canvas.height = window.innerHeight;
+}
+window.addEventListener('resize', resizeCanvas);
+resizeCanvas();
+
+function createSpheres() {
+  spheres = [];
+  const colors = [
+    {r:0,g:238,b:252,a:0.6},   // cyan
+    {r:143,g:245,b:255,a:0.4}, // light cyan
+    {r:188,g:255,b:95,a:0.3},  // green
+    {r:196,g:127,b:255,a:0.35},// purple
+    {r:0,g:222,b:236,a:0.25},  // teal
+    {r:165,g:51,b:255,a:0.2},  // violet
+    {r:0,g:238,b:252,a:0.15},  // dim cyan
+    {r:188,g:255,b:95,a:0.15}, // dim green
+  ];
+  for (let i = 0; i < 12; i++) {
+    const c = colors[i % colors.length];
+    spheres.push({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: 15 + Math.random() * 40,
+      vx: (Math.random() - 0.5) * 0.5,
+      vy: (Math.random() - 0.5) * 0.5,
+      color: c,
+      phase: Math.random() * Math.PI * 2
+    });
+  }
+}
+createSpheres();
+
+function drawSpheres() {
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  const t = Date.now() * 0.001;
+  spheres.forEach(s => {
+    s.x += s.vx * sphereSpeed;
+    s.y += s.vy * sphereSpeed;
+    // Bounce
+    if (s.x < -s.r) s.x = canvas.width + s.r;
+    if (s.x > canvas.width + s.r) s.x = -s.r;
+    if (s.y < -s.r) s.y = canvas.height + s.r;
+    if (s.y > canvas.height + s.r) s.y = -s.r;
+    // Pulsing size
+    const pR = s.r + Math.sin(t * 0.8 + s.phase) * s.r * 0.15;
+    const pA = s.color.a + Math.sin(t * 1.2 + s.phase) * 0.1;
+    // Draw sphere with gradient
+    const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, pR);
+    g.addColorStop(0, `rgba(${s.color.r},${s.color.g},${s.color.b},${Math.min(pA * 1.5, 0.8)})`);
+    g.addColorStop(0.5, `rgba(${s.color.r},${s.color.g},${s.color.b},${pA * 0.5})`);
+    g.addColorStop(1, `rgba(${s.color.r},${s.color.g},${s.color.b},0)`);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, pR * 2, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  animFrame = requestAnimationFrame(drawSpheres);
+}
+drawSpheres();
+
+// ═══════════════════════════════════════════════════════
+// STATE MANAGEMENT
+// ═══════════════════════════════════════════════════════
+const STATES = ['stateHome','stateLoading','stateResults'];
+function switchState(id) {
+  STATES.forEach(s => {
+    const el = document.getElementById(s);
+    el.classList.remove('active');
+    el.classList.remove('fade-in');
+  });
+  const target = document.getElementById(id);
+  target.classList.add('active','fade-in');
+  // Canvas visibility
+  canvas.style.opacity = id === 'stateResults' ? '0.15' : '0.6';
+}
+
+// ═══════════════════════════════════════════════════════
+// LOADING TERMINAL
+// ═══════════════════════════════════════════════════════
+const LOAD_MSGS = [
+  '$ connecting to Claude Desktop...',
+  '$ activating Krish AI analyst...',
+  '$ fetching NSE market data from Yahoo Finance...',
+  '$ scanning fundamentals for 6 stocks...',
+  '$ checking Screener.in metrics...',
+  '$ applying Graham value rules...',
+  '$ evaluating FII / DII flows...',
+  '$ computing RSI and technicals...',
+  '$ Krish is writing your briefing...',
+  '$ saving briefing.json...',
+];
+let loadTimer, loadIdx, pollTimer;
+
+function showLoading() {
+  switchState('stateLoading');
+  sphereSpeed = 3; // speed up spheres
+  const el = document.getElementById('termLines');
+  el.innerHTML = '';
+  loadIdx = 0;
+  addTermLine();
+  loadTimer = setInterval(addTermLine, 1600);
+}
+
+function addTermLine() {
+  if (loadIdx >= LOAD_MSGS.length) { loadIdx = 0; }
+  const el = document.getElementById('termLines');
+  const line = document.createElement('div');
+  line.className = 'font-mono text-xs mb-1.5';
+  line.style.animation = 'fadeIn 0.3s ease';
+  const isLast = loadIdx === LOAD_MSGS.length - 1;
+  line.innerHTML = `<span class="${isLast ? 'text-tertiary' : 'text-primary'}">${LOAD_MSGS[loadIdx]}</span>${isLast ? ' <span class="tcur"></span>' : ''}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+  // Remove old cursor
+  el.querySelectorAll('.tcur').forEach((c, i, arr) => { if (i < arr.length - 1) c.remove(); });
+  loadIdx++;
+}
+
+function hideLoading() {
+  clearInterval(loadTimer);
+  sphereSpeed = 0.5; // slow down for results
+}
+
+// ═══════════════════════════════════════════════════════
+// ANALYSIS TRIGGER (Electron IPC)
+// ═══════════════════════════════════════════════════════
+async function startAnalysis() {
+  showLoading();
+  // Trigger Claude Desktop via Electron IPC → AppleScript
+  if (window.stockbrief) {
+    const result = await window.stockbrief.runAnalysis();
+    if (result && !result.success) {
+      const el = document.getElementById('termLines');
+      const tip = document.createElement('div');
+      tip.className = 'font-mono text-[10px] text-error mt-2';
+      tip.textContent = '✗ AppleScript error: ' + (result.error || 'unknown');
+      el.appendChild(tip);
+    }
+  }
+  // chokidar watcher in main.js will push briefing-updated when file changes
+}
+
+async function loadBriefingDirect() {
+  if (window.stockbrief) {
+    const data = await window.stockbrief.loadBriefing();
+    if (data) { hideLoading(); renderResults(data); return; }
+  }
+  // Fallback — show sample data
+  renderResults(getSampleData());
+}
+
+// ═══════════════════════════════════════════════════════
+// RENDER RESULTS
+// ═══════════════════════════════════════════════════════
+function renderResults(data) {
+  switchState('stateResults');
+  const now = new Date();
+  document.getElementById('topDate').textContent = now.toLocaleDateString('en-IN',{weekday:'short',day:'numeric',month:'short',year:'numeric'}).toUpperCase();
+  document.getElementById('lastUpdated').textContent = 'Updated ' + now.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit'});
+  document.getElementById('topStatus').textContent = (data.stocks?.length || 0) + ' stocks analysed';
+
+  // Top ticker bar
+  const tickers = (data.stocks || []).slice(0, 4);
+  document.getElementById('topTickers').innerHTML = tickers.map(s => {
+    const pos = !String(s.change||'').startsWith('-');
+    return `<div class="flex items-center gap-2">
+      <span class="text-on-surface-variant">${(s.ticker||'').replace('.NS','')}</span>
+      <span class="${pos?'text-tertiary':'text-error'}">${s.price||''} <span class="text-[8px] ml-0.5">${s.change||''}</span></span>
+    </div>`;
+  }).join('');
+
+  // Summary
+  if (data.summary) {
+    const s = data.summary;
+    document.getElementById('summaryBar').innerHTML = `
+      <div class="grid grid-cols-4 gap-4 mb-2">
+        <div class="bg-surface-container-low rounded-xl p-4 border border-outline-variant/5">
+          <div class="text-[9px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-2">Best Opportunity</div>
+          <div class="text-xs text-on-surface leading-relaxed">${s.bestOpportunity||'—'}</div>
+        </div>
+        <div class="bg-surface-container-low rounded-xl p-4 border border-outline-variant/5">
+          <div class="text-[9px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-2">Biggest Avoid</div>
+          <div class="text-xs text-on-surface leading-relaxed">${s.biggestAvoid||'—'}</div>
+        </div>
+        <div class="bg-surface-container-low rounded-xl p-4 border border-outline-variant/5">
+          <div class="text-[9px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-2">Key Event</div>
+          <div class="text-xs text-on-surface leading-relaxed">${s.keyEvent||'—'}</div>
+        </div>
+        <div class="bg-surface-container-low rounded-xl p-4 border border-outline-variant/5">
+          <div class="text-[9px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-2">Market Mood</div>
+          <div class="text-xs text-on-surface leading-relaxed">${s.marketMood||'—'}</div>
+        </div>
+      </div>`;
+  }
+
+  // Sidebar watchlist
+  const wl = document.getElementById('sidebarWatchlist');
+  wl.innerHTML = (data.stocks || []).map(s => {
+    const dec = (s.decision||'WATCH').toLowerCase();
+    return `<div class="flex items-center justify-between px-2 py-2 rounded-lg hover:bg-white/5 cursor-pointer transition-all group">
+      <div><div class="font-mono text-xs font-bold text-on-surface group-hover:text-primary transition-colors">${(s.ticker||'').replace('.NS','')}</div>
+      <div class="text-[9px] text-slate-600">${s.price||''}</div></div>
+      <span class="badge-${dec} text-[8px] font-headline font-black tracking-[0.08em] px-1.5 py-0.5 rounded">${s.decision||'WATCH'}</span>
+    </div>`;
+  }).join('');
+
+  // Cards
+  const stocks = data.stocks || [];
+  document.getElementById('stockCount').textContent = stocks.length;
+  const grid = document.getElementById('watchlistGrid');
+  grid.innerHTML = '';
+  stocks.forEach((s, i) => {
+    const card = buildCard(s, false);
+    card.style.animationDelay = (i * 0.07) + 's';
+    grid.appendChild(card);
+  });
+
+  // AI Picks
+  const picks = data.aiPicks || [];
+  if (picks.length) {
+    document.getElementById('aiPicksSection').classList.remove('hidden');
+    document.getElementById('picksCount').textContent = picks.length;
+    const pg = document.getElementById('aiPicksGrid');
+    pg.innerHTML = '';
+    picks.forEach((s, i) => {
+      const card = buildCard(s, true);
+      card.style.animationDelay = (i * 0.08) + 's';
+      pg.appendChild(card);
+    });
+  }
+
+  // Insight
+  if (data.summary?.marketMood) {
+    document.getElementById('insightBar').classList.remove('hidden');
+    document.getElementById('insightText').textContent = `"${data.summary.marketMood}"`;
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// BUILD STOCK CARD
+// ═══════════════════════════════════════════════════════
+function buildCard(s, isAiPick) {
+  const dec = (s.decision||'WATCH').toLowerCase();
+  const chg = String(s.change||'');
+  const pos = chg && !chg.startsWith('-');
+  const roe = parseFloat(s.roe)||0;
+  const checks = s.screenerChecks||{};
+  const CHK = [{k:'pe',l:'P/E'},{k:'debt',l:'Debt'},{k:'roe',l:'ROE'},{k:'epsGrowth',l:'EPS'},{k:'promoter',l:'Promoter'},{k:'pledged',l:'Pledged'}];
+  const eps = s.epsGrowth||[];
+  const pros = (s.pros||[]).slice(0,3);
+  const cons = (s.cons||[]).slice(0,3);
+
+  const div = document.createElement('div');
+  div.className = `bg-surface-container-low rounded-xl p-5 border border-outline-variant/10 hover:bg-surface-bright transition-all duration-300 relative overflow-hidden card-enter group ${isAiPick?'ring-1 ring-secondary/10':''}`;
+
+  div.innerHTML = `
+    ${dec==='buy'?'<div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-tertiary to-transparent"></div>':''}
+    ${dec==='avoid'?'<div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-error to-transparent"></div>':''}
+    ${dec==='watch'?'<div class="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-secondary to-transparent"></div>':''}
+
+    <!-- Header -->
+    <div class="flex justify-between items-start mb-3">
+      <div>
+        <div class="flex items-center gap-2 mb-0.5">
+          <span class="font-headline text-xl font-extrabold tracking-tight text-on-surface">${(s.ticker||'').replace('.NS','')}</span>
+          <span class="bg-surface-container-high text-on-surface-variant text-[8px] px-1.5 py-0.5 rounded uppercase font-bold tracking-[0.1em]">NSE</span>
+        </div>
+        <div class="text-[10px] text-slate-500">${s.name||''} ${s.sector?'· '+s.sector:''}</div>
+        <div class="flex items-baseline gap-2 mt-1">
+          ${s.price?`<span class="font-mono text-lg font-light text-on-surface">${s.price}</span>`:''}
+          ${chg?`<span class="font-mono text-xs font-semibold ${pos?'text-tertiary':'text-error'}">${chg}</span>`:''}
+        </div>
+      </div>
+      <span class="badge-${dec} text-[9px] font-headline font-black tracking-[0.08em] px-2 py-1 rounded">${s.decision||'WATCH'} · ${s.confidence||0}%</span>
+    </div>
+
+    <!-- Confidence bar -->
+    <div class="flex justify-between text-[9px] font-headline text-slate-500 tracking-[0.1em] uppercase mb-1">
+      <span>Confidence</span><span class="font-mono">${s.confidence||0}%</span>
+    </div>
+    <div class="h-1 w-full bg-surface-container rounded-full overflow-hidden mb-4">
+      <div class="h-full conf-${dec} rounded-full" style="width:${s.confidence||0}%"></div>
+    </div>
+
+    ${s.marketCap?`<div class="text-[9px] text-slate-500 mb-3">Mkt Cap <span class="font-mono text-slate-400">${s.marketCap}</span></div>`:''}
+
+    <!-- Metrics grid -->
+    <div class="grid grid-cols-4 gap-px bg-outline-variant/10 rounded overflow-hidden mb-3">
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">P/E</div><div class="font-mono text-xs font-bold">${s.pe||'—'}</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">D/E</div><div class="font-mono text-xs font-bold">${s.de||'—'}</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">ROE</div><div class="font-mono text-xs font-bold ${roe>=15?'text-tertiary':roe<10?'text-error':''}">${s.roe||'—'}%</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">Promoter</div><div class="font-mono text-xs font-bold">${s.promoter||'—'}%</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">RSI</div><div class="font-mono text-xs font-bold ${(s.rsi>70)?'text-error':(s.rsi<30)?'text-tertiary':''}">${s.rsi||'—'}</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">Div Yld</div><div class="font-mono text-xs font-bold">${s.divYield||'—'}%</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">FII</div><div class="font-mono text-xs font-bold">${s.fii||'—'}%</div></div>
+      <div class="bg-surface-container-low p-2"><div class="text-[8px] text-slate-500 uppercase tracking-wider mb-1">200MA</div><div class="font-mono text-xs font-bold ${s.above200ma?'text-tertiary':'text-error'}">${s.above200ma?'Above':'Below'}</div></div>
+    </div>
+
+    <!-- Screener checks -->
+    <div class="text-[8px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-1.5">Screener Checks</div>
+    <div class="flex flex-wrap gap-1 mb-3">
+      ${CHK.map(c=>`<span class="${checks[c.k]?'chk-pass':'chk-fail'} text-[8px] font-headline font-bold tracking-wider px-1.5 py-0.5 rounded">${c.l}: ${checks[c.k]?'PASS':'FAIL'}</span>`).join('')}
+    </div>
+
+    <!-- EPS Growth -->
+    <div class="text-[8px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-1.5">EPS Growth — Quarterly</div>
+    <div class="flex gap-3 mb-3">
+      ${['Q1','Q2','Q3','Q4'].map((q,i)=>{const v=eps[i]||'—';const p=v!=='—'&&!v.startsWith('-');return`<div class="text-center"><div class="text-[8px] text-slate-500 mb-0.5">${q}</div><div class="font-mono text-[11px] font-bold ${p?'eps-pos':'eps-neg'}">${v}</div></div>`;}).join('')}
+    </div>
+
+    <!-- Pros / Cons -->
+    <div class="grid grid-cols-2 gap-2 mb-3">
+      <div class="pros-box rounded-lg p-2.5">
+        <div class="text-[8px] font-headline font-bold text-tertiary tracking-[0.1em] uppercase mb-1.5">Pros</div>
+        ${pros.map(p=>`<div class="text-[9px] text-slate-400 leading-relaxed pl-2 relative before:content-['›'] before:absolute before:left-0 before:text-tertiary mb-0.5">${p}</div>`).join('')}
+      </div>
+      <div class="cons-box rounded-lg p-2.5">
+        <div class="text-[8px] font-headline font-bold text-error tracking-[0.1em] uppercase mb-1.5">Cons</div>
+        ${cons.map(c=>`<div class="text-[9px] text-slate-400 leading-relaxed pl-2 relative before:content-['›'] before:absolute before:left-0 before:text-error mb-0.5">${c}</div>`).join('')}
+      </div>
+    </div>
+
+    <!-- Trade Setup -->
+    <div class="text-[8px] font-headline font-bold text-slate-500 tracking-[0.12em] uppercase mb-1.5">Trade Setup</div>
+    <div class="grid grid-cols-3 gap-2 mb-3">
+      <div class="bg-surface-container rounded-lg p-2 text-center"><div class="text-[8px] text-slate-500 mb-0.5">Entry</div><div class="font-mono text-[11px] font-bold tc-entry">${s.entry||'—'}</div></div>
+      <div class="bg-surface-container rounded-lg p-2 text-center"><div class="text-[8px] text-slate-500 mb-0.5">Stop Loss</div><div class="font-mono text-[11px] font-bold tc-sl">${s.stopLoss||'—'}</div></div>
+      <div class="bg-surface-container rounded-lg p-2 text-center"><div class="text-[8px] text-slate-500 mb-0.5">Target</div><div class="font-mono text-[11px] font-bold tc-tgt">${s.target||'—'}</div></div>
+    </div>
+
+    <!-- Verdict -->
+    <div class="text-[10px] text-slate-400 italic leading-relaxed border-t border-outline-variant/10 pt-2.5">${s.verdict||''}</div>
+
+    ${isAiPick&&s.krishQuote?`
+    <div class="flex items-start gap-2 mt-2.5 pt-2.5 border-t border-outline-variant/10">
+      <div class="w-6 h-6 rounded-full bg-gradient-to-br from-primary to-tertiary flex items-center justify-center font-headline font-bold text-[9px] text-on-primary-container shrink-0">K</div>
+      <div><div class="text-[8px] text-primary font-headline font-bold tracking-wider mb-0.5">KRISH · AI ANALYST</div><div class="text-[9px] text-slate-500 italic leading-relaxed">"${s.krishQuote}"</div></div>
+    </div>`:''}
+
+    <div class="absolute -bottom-8 -right-8 w-32 h-32 bg-${dec==='buy'?'tertiary':dec==='avoid'?'error':'secondary'}/5 rounded-full blur-3xl pointer-events-none"></div>
+  `;
+  return div;
+}
+
+// ═══════════════════════════════════════════════════════
+// CHAT (Electron IPC)
+// ═══════════════════════════════════════════════════════
+async function sendChat() {
+  const input = document.getElementById('chatInput');
+  const q = input.value.trim();
+  if (!q) return;
+  input.value = '';
+  document.getElementById('chatStatus').textContent = '⟳ Sending to Claude Desktop…';
+  if (window.stockbrief) {
+    const result = await window.stockbrief.sendChat(q);
+    document.getElementById('chatStatus').textContent = result?.success ? '✓ Sent to Claude Desktop' : '✗ Failed to send';
+  }
+}
+
+// ═══════════════════════════════════════════════════════
+// SAMPLE DATA (fallback)
+// ═══════════════════════════════════════════════════════
+function getSampleData() {
+  return {
+    date: new Date().toLocaleDateString('en-IN',{day:'numeric',month:'long',year:'numeric'}),
+    stocks: [
+      {ticker:"RELIANCE.NS",name:"Reliance Industries",price:"₹1,290",change:"-1.4%",decision:"AVOID",confidence:78,marketCap:"17.4L Cr",sector:"Energy / Telecom",pe:22.1,de:0.43,roe:9.2,promoter:50.3,rsi:38.5,divYield:0.4,fii:24.1,above200ma:false,screenerChecks:{pe:true,debt:true,roe:false,epsGrowth:false,promoter:true,pledged:true},epsGrowth:["+14%","+11%","+9%","-2%"],pros:["Jio subscriber growth accelerating","Retail expanding in tier-2","Low debt vs peers"],cons:["P/E of 22 not cheap","Refining margins pressured","No re-rating catalyst"],entry:"₹1,220–1,240",stopLoss:"₹1,180",target:"₹1,560",verdict:"Avoid until ₹1,200 zone. Solid fundamentals but valuation not compelling."},
+      {ticker:"TCS.NS",name:"Tata Consultancy Services",price:"₹3,510",change:"+0.8%",decision:"BUY",confidence:84,marketCap:"12.7L Cr",sector:"IT Services",pe:26.4,de:0.0,roe:52.1,promoter:72.3,rsi:54,divYield:1.8,fii:13.4,above200ma:true,screenerChecks:{pe:false,debt:true,roe:true,epsGrowth:true,promoter:true,pledged:true},epsGrowth:["+8%","+11%","+13%","+10%"],pros:["Zero debt fortress","ROE above 50%","BFSI recovery"],cons:["P/E at 26x expensive","USD/INR headwind","Deal ramp-up slow"],entry:"₹3,400–3,450",stopLoss:"₹3,280",target:"₹4,100",verdict:"Buy on dips toward ₹3,400. Long-term hold for ₹4,100."},
+      {ticker:"INFY.NS",name:"Infosys",price:"₹1,478",change:"+0.3%",decision:"WATCH",confidence:65,marketCap:"6.1L Cr",sector:"IT Services",pe:23.2,de:0.0,roe:33.4,promoter:15.1,rsi:49,divYield:2.1,fii:32.8,above200ma:true,screenerChecks:{pe:false,debt:true,roe:true,epsGrowth:false,promoter:false,pledged:true},epsGrowth:["+6%","+4%","+9%","+7%"],pros:["Strong cash generation","High FII ownership","AI deals ramping"],cons:["Low promoter holding","Inconsistent EPS","Guidance cuts"],entry:"₹1,420–1,450",stopLoss:"₹1,370",target:"₹1,780",verdict:"Watch. Wait for breakout above ₹1,520. Guidance risk remains."},
+      {ticker:"HDFCBANK.NS",name:"HDFC Bank",price:"₹1,712",change:"+1.1%",decision:"BUY",confidence:89,marketCap:"13.0L Cr",sector:"Banking",pe:18.4,de:7.2,roe:16.8,promoter:0.0,rsi:58,divYield:1.1,fii:48.9,above200ma:true,screenerChecks:{pe:true,debt:false,roe:true,epsGrowth:true,promoter:true,pledged:true},epsGrowth:["+18%","+15%","+14%","+17%"],pros:["Best CASA ratio","Post-merger synergies","Consistent EPS growth"],cons:["D/E elevated post merger","Credit growth moderated","RBI scrutiny"],entry:"₹1,650–1,680",stopLoss:"₹1,580",target:"₹2,100",verdict:"High conviction BUY. Core portfolio holding. Target ₹2,100 in 12 months."},
+      {ticker:"WIPRO.NS",name:"Wipro",price:"₹445",change:"-0.6%",decision:"AVOID",confidence:72,marketCap:"2.3L Cr",sector:"IT Services",pe:20.8,de:0.0,roe:16.2,promoter:72.9,rsi:41,divYield:0.2,fii:6.8,above200ma:false,screenerChecks:{pe:true,debt:true,roe:true,epsGrowth:false,promoter:true,pledged:true},epsGrowth:["+3%","-1%","+2%","+1%"],pros:["High promoter holding","Debt free","Restructuring underway"],cons:["Flat EPS 4 quarters","Losing market share","Low FII holding"],entry:"₹410–420",stopLoss:"₹390",target:"₹540",verdict:"Avoid. Wait for double-digit EPS growth. Better IT options exist."},
+      {ticker:"TATAMOTORS.NS",name:"Tata Motors",price:"₹678",change:"+2.1%",decision:"WATCH",confidence:68,marketCap:"2.5L Cr",sector:"Auto / EV",pe:8.9,de:1.8,roe:22.4,promoter:46.4,rsi:52,divYield:0.0,fii:19.3,above200ma:false,screenerChecks:{pe:true,debt:false,roe:true,epsGrowth:true,promoter:true,pledged:false},epsGrowth:["+34%","+28%","+18%","+8%"],pros:["Cheapest on P/E","JLR turnaround","EV leadership"],cons:["High debt","JLR China declining","EPS decelerating"],entry:"₹640–660",stopLoss:"₹610",target:"₹860",verdict:"Watch for JLR data. Entry at ₹640 with stop at ₹610."}
+    ],
+    aiPicks:[],
+    summary:{bestOpportunity:"HDFCBANK — Best bank at fair valuation",biggestAvoid:"WIPRO — Flat EPS, losing share",keyEvent:"RBI MPC 9 Apr — rate decision critical",marketMood:"Cautiously bullish — FII selling offset by domestic SIP flows"}
+  };
+}
+
+// ═══════════════════════════════════════════════════════
+// KEYBOARD SHORTCUTS & INIT (Electron IPC)
+// ═══════════════════════════════════════════════════════
+document.addEventListener('keydown', e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') startAnalysis();
+  if (e.key === 'Escape') switchState('stateHome');
+});
+
+// Listen for briefing updates from chokidar (via main.js)
+if (window.stockbrief) {
+  window.stockbrief.onBriefingUpdate(data => {
+    hideLoading();
+    const overlay = document.getElementById('manualPromptOverlay');
+    if (overlay) {
+      overlay.classList.add('hidden');
+      overlay.classList.remove('flex');
+    }
+    renderResults(data);
+  });
+
+  window.stockbrief.onManualPrompt(() => {
+    // No clipboard needed — trigger.sh handles everything automatically
+    const overlay = document.getElementById('manualPromptOverlay');
+    overlay.classList.remove('hidden');
+    overlay.classList.add('flex');
+  });
+
+  // Try loading existing briefing on startup
+  window.stockbrief.loadBriefing().then(data => {
+    if (data) {
+      // briefing exists — user can click "load existing" to render it
+    }
+  });
+}
+</script>
+</body>
+</html>

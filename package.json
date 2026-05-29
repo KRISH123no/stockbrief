@@ -1,0 +1,29 @@
+{
+  "name": "stockbrief",
+  "version": "1.0.0",
+  "description": "NSE Analysis Terminal — Powered by Krish AI",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --mac --dir"
+  },
+  "dependencies": {
+    "chokidar": "^3.6.0"
+  },
+  "devDependencies": {
+    "electron": "^30.0.0",
+    "electron-builder": "^24.0.0"
+  },
+  "build": {
+    "appId": "com.krish.stockbrief",
+    "productName": "StockBrief",
+    "mac": {
+      "category": "public.app-category.finance"
+    },
+    "files": [
+      "**/*",
+      "!*.txt",
+      "!*.sh"
+    ]
+  }
+}
